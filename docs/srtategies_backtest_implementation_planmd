@@ -1,0 +1,519 @@
+# Implementation Plan — Strategy Backtesting & Monte Carlo Framework
+
+> **Project:** Systematic Investment Strategy Backtesting Framework
+> **Date:** 2026-04-10
+> **Author:** Joao Gazeta / Claude
+> **Status:** Planning → Execution
+
+---
+
+## Execution Phases
+
+This plan is divided into 7 phases. Each phase builds on the previous and is independently
+testable. Phases 1–3 are foundation (shared modules). Phases 4–5 are the strategy
+implementations. Phase 6 is the comparison layer. Phase 7 is documentation and delivery.
+
+---
+
+## Phase 1: Project Scaffolding & Configuration
+
+### 1.1 Directory Structure
+```
+strategy-backtester/
+├── python/
+│   ├── lib/
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── data_loader.py
+│   │   ├── ta_adapter.py
+│   │   ├── ta_adapter_nickel.py      # Stub for future Nickel swap
+│   │   ├── backtester.py
+│   │   ├── monte_carlo.py
+│   │   ├── charts.py
+│   │   ├── formatting.py
+│   │   └── strategies/
+│   │       ├── __init__.py
+│   │       ├── s01_vwap_mr.py
+│   │       ├── s02_orb.py
+│   │       ├── s03_vwap_rsi.py
+│   │       ├── s04_order_flow.py
+│   │       ├── s05_ema_stack.py
+│   │       ├── s06_supply_demand.py
+│   │       ├── s07_value_area.py
+│   │       ├── s08_news_fade.py
+│   │       ├── s09_delta_divergence.py
+│   │       └── s10_ict_ote.py
+│   ├── notebooks/
+│   │   ├── strategy-01-vwap-mean-reversion.ipynb
+│   │   ├── strategy-02-orb.ipynb
+│   │   ├── strategy-03-vwap-rsi-confluence.ipynb
+│   │   ├── strategy-04-order-flow-imbalance.ipynb
+│   │   ├── strategy-05-ema-stack-continuation.ipynb
+│   │   ├── strategy-06-supply-demand-zones.ipynb
+│   │   ├── strategy-07-value-area-market-profile.ipynb
+│   │   ├── strategy-08-news-fade-spike-reversal.ipynb
+│   │   ├── strategy-09-delta-divergence-cvd.ipynb
+│   │   ├── strategy-10-ict-ote.ipynb
+│   │   ├── comparison-1min.ipynb
+│   │   ├── comparison-4min.ipynb
+│   │   ├── comparison-5min.ipynb
+│   │   ├── comparison-10min.ipynb
+│   │   ├── comparison-15min.ipynb
+│   │   └── comparison-1hour.ipynb
+│   └── requirements.txt
+├── javascript/
+│   ├── lib/
+│   │   ├── config.mjs
+│   │   ├── data_loader.mjs
+│   │   ├── ta_adapter.mjs
+│   │   ├── ta_adapter_nickel.mjs      # Stub for future Nickel swap
+│   │   ├── backtester.mjs
+│   │   ├── monte_carlo.mjs
+│   │   ├── charts.mjs
+│   │   ├── formatting.mjs
+│   │   └── strategies/
+│   │       ├── s01_vwap_mr.mjs
+│   │       ├── s02_orb.mjs
+│   │       ├── s03_vwap_rsi.mjs
+│   │       ├── s04_order_flow.mjs
+│   │       ├── s05_ema_stack.mjs
+│   │       ├── s06_supply_demand.mjs
+│   │       ├── s07_value_area.mjs
+│   │       ├── s08_news_fade.mjs
+│   │       ├── s09_delta_divergence.mjs
+│   │       └── s10_ict_ote.mjs
+│   ├── notebooks/
+│   │   ├── strategy-01-vwap-mean-reversion.ipynb
+│   │   ├── strategy-02-orb.ipynb
+│   │   ├── strategy-03-vwap-rsi-confluence.ipynb
+│   │   ├── strategy-04-order-flow-imbalance.ipynb
+│   │   ├── strategy-05-ema-stack-continuation.ipynb
+│   │   ├── strategy-06-supply-demand-zones.ipynb
+│   │   ├── strategy-07-value-area-market-profile.ipynb
+│   │   ├── strategy-08-news-fade-spike-reversal.ipynb
+│   │   ├── strategy-09-delta-divergence-cvd.ipynb
+│   │   ├── strategy-10-ict-ote.ipynb
+│   │   ├── comparison-1min.ipynb
+│   │   ├── comparison-4min.ipynb
+│   │   ├── comparison-5min.ipynb
+│   │   ├── comparison-10min.ipynb
+│   │   ├── comparison-15min.ipynb
+│   │   └── comparison-1hour.ipynb
+│   └── package.json
+├── docs/
+│   ├── REQUIREMENTS.md
+│   ├── IMPLEMENTATION_PLAN.md
+│   ├── strategy-guide.md
+│   └── chat-transcript.md
+└── README.md
+```
+
+### 1.2 Configuration Module
+**File:** `config.py` / `config.mjs`
+
+```python
+# Python example
+DATA_BASE_PATH = "/Users/gazetaj/projects/nickel/instrument-history/CME"
+
+INSTRUMENTS = {
+    "MNQ": {"multiplier": 2.0, "tick_size": 0.25, "tick_value": 0.50, "margin": 203.06, "fee_rt": 2.50},
+    "MES": {"multiplier": 5.0, "tick_size": 0.25, "tick_value": 1.25, "margin": 133.71, "fee_rt": 2.50},
+}
+
+TIMEFRAMES = ["1min", "4min", "5min", "10min", "15min", "1hour"]
+
+# Which timeframes have native CSV files vs need resampling from 1m
+NATIVE_TIMEFRAMES = {"1min", "5min", "15min", "1hour"}
+RESAMPLE_FROM_1M = {"4min", "10min"}
+
+# Monte Carlo defaults
+MC_SIMULATIONS = 1000
+MC_TRADES_PER_SIM = 500
+MC_INITIAL_CAPITAL = 2000.0
+MC_STARTING_CONTRACTS = 2
+MC_RANDOM_SEED = 42
+
+# Precision
+COMPUTE_PRECISION = 5
+DISPLAY_PRECISION = 2
+
+# Timezone
+INTERNAL_TZ = "UTC"
+DISPLAY_TZ = "US/Eastern"
+
+# TA Adapter selection — change this ONE line for Nickel transition
+TA_ADAPTER = "talib"  # options: "talib", "nickel"
+```
+
+### 1.3 Deliverables
+- [ ] Directory structure created
+- [ ] `config.py` and `config.mjs` with matching constants
+- [ ] `requirements.txt` and `package.json` with all dependencies
+- [ ] `README.md` with setup instructions
+
+---
+
+## Phase 2: Data Layer
+
+### 2.1 File Resolver (`data_loader`)
+Handles the messy file naming:
+
+```
+resolve_file("MNQ", "1hour")
+  → tries: "MNQ 1hour.csv", "MNQ 1h.csv", "MNQ 1hr.csv"
+  → falls back to: "MNQ 1hour.txt", "MNQ 1h.txt", "MNQ 1hr.txt"
+  → if none found AND timeframe in RESAMPLE_FROM_1M: load 1m and resample
+```
+
+Name variations to handle:
+| Timeframe | Possible file names |
+|---|---|
+| 1min | `1m`, `1min` |
+| 4min | (resample from 1m) |
+| 5min | `5m`, `5min` |
+| 10min | (resample from 1m) |
+| 15min | `15m`, `15min` |
+| 1hour | `1h`, `1hr`, `1hour` |
+
+### 2.2 CSV Parser
+- Parse `Date` + `Time` → single UTC datetime column
+- Date format: `M/DD/YY` → handle 1 or 2 digit month
+- Time format: `H:MM` or `HH:MM` → 24-hour
+- Auto-detect delimiter (comma vs tab for `.txt` files)
+- Cast OHLCV to Float64, Volume to UInt64
+- Sort by datetime ascending
+- Remove duplicate timestamps
+- Validate: no future-looking data, no NaN prices
+
+### 2.3 Resampler
+For 4min and 10min timeframes, aggregate from 1m data:
+- Open: first open in window
+- High: max high in window
+- Low: min low in window
+- Close: last close in window
+- Volume: sum of volumes in window
+- Align to clean time boundaries (e.g., 4min: 09:30, 09:34, 09:38...)
+
+### 2.4 Deliverables
+- [ ] `data_loader.py` and `data_loader.mjs`
+- [ ] Unit tests: file resolution, parsing, resampling
+- [ ] Verify: Python and JS produce identical DataFrames from same CSV
+
+---
+
+## Phase 3: TA Adapter & Core Engines
+
+### 3.1 TA Adapter Interface
+Both languages implement the SAME interface:
+
+```
+TAAdapter:
+  ema(close: Series, period: int) → Series
+  sma(close: Series, period: int) → Series
+  rsi(close: Series, period: int) → Series
+  vwap(high: Series, low: Series, close: Series, volume: Series) → Series
+  atr(high: Series, low: Series, close: Series, period: int) → Series
+  adx(high: Series, low: Series, close: Series, period: int) → Series
+  bbands(close: Series, period: int, nbdev: float) → (upper, middle, lower)
+  obv(close: Series, volume: Series) → Series
+  macd(close: Series, fast: int, slow: int, signal: int) → (macd, signal, hist)
+  stoch(high: Series, low: Series, close: Series, k: int, d: int) → (k, d)
+  cci(high: Series, low: Series, close: Series, period: int) → Series
+  willr(high: Series, low: Series, close: Series, period: int) → Series
+```
+
+**Current implementation:** Delegates to TA-Lib C bindings.
+**Future implementation:** Delegates to Nickel TA service via NATS RPC.
+
+### 3.2 Nickel Adapter Stub
+```python
+# ta_adapter_nickel.py (stub)
+class NickelTAAdapter:
+    """
+    Future adapter that calls Nickel TA services via NATS.
+    Replace TA-Lib adapter with this when Nickel services are live.
+
+    Expected NATS subjects:
+      nickel.ta.ema  → {series, period} → Series
+      nickel.ta.rsi  → {series, period} → Series
+      ...etc
+
+    Transition steps:
+      1. Deploy Nickel TA service
+      2. Change config.TA_ADAPTER = "nickel"
+      3. Ensure NATS connection string in config
+      4. All notebooks work without modification
+    """
+    def __init__(self, nats_url="nats://localhost:4222"):
+        self.nats_url = nats_url
+        raise NotImplementedError("Nickel TA services not yet deployed")
+```
+
+### 3.3 Backtester Engine
+Event-driven backtester that processes bar-by-bar:
+
+```
+Input:  DataFrame (OHLCV + indicators), Strategy signal function
+Output: Trade log DataFrame with columns:
+  - entry_time (UTC), exit_time (UTC)
+  - entry_price, exit_price
+  - direction (long/short)
+  - contracts
+  - pnl_gross, fees, pnl_net
+  - stop_price, target_price
+  - exit_reason (target/stop/timeout/signal)
+  - trade_duration_bars
+```
+
+Rules:
+- Process bars sequentially (no look-ahead)
+- Check stop/target on each bar's high/low (not just close)
+- Deduct round-trip fees from each trade
+- Track equity curve bar-by-bar
+- Time filter support (e.g., "only trade 9:45-11:30 and 13:00-15:00 ET")
+
+### 3.4 Monte Carlo Engine
+```
+Input:  Trade log from backtester, MC config
+Output: MC results DataFrame with columns per simulation:
+  - sim_id, final_equity, max_drawdown_pct, max_drawdown_abs
+  - sharpe_ratio, win_rate, profit_factor
+  - max_consecutive_losses, recovery_factor
+  - equity_curve (array)
+```
+
+Method:
+1. Extract trade PnL distribution from backtest results
+2. For each simulation:
+   a. Randomly sample (with replacement) N trades from the distribution
+   b. Apply volatility adjustment based on real CSV stats
+   c. Build equity curve
+   d. Compute all metrics
+3. Aggregate: percentiles (5th, 25th, 50th, 75th, 95th) for each metric
+
+### 3.5 Charts Module
+Apache ECharts wrapper for Jupyter HTML output:
+
+Charts needed:
+- **Equity curve fan chart** (MC percentile bands)
+- **Drawdown distribution histogram**
+- **Win rate distribution histogram**
+- **Sharpe ratio distribution histogram**
+- **Final equity distribution histogram**
+- **Trade scatter plot** (entry time vs PnL)
+- **Strategy comparison bar chart** (for comparison notebooks)
+- **Strategy comparison radar chart** (multi-metric)
+- **Heatmap matrix** (strategies × metrics, color-coded)
+
+All charts:
+- Display time in EST
+- Display values at 2-digit precision
+- Tooltips show 5-digit precision
+- Dark theme consistent across all notebooks
+- Responsive sizing
+
+### 3.6 Formatting Module
+```python
+def to_display_tz(dt_utc):
+    """Convert UTC datetime to EST for display"""
+
+def format_price(value, display=True):
+    """5 digits for compute, 2 digits for display"""
+
+def format_pct(value, display=True):
+    """Percentage formatting"""
+
+def format_currency(value, display=True):
+    """USD formatting with $ prefix"""
+
+def format_table(df, display=True):
+    """Apply display precision to entire DataFrame for printing"""
+```
+
+### 3.7 Deliverables
+- [ ] `ta_adapter.py` and `ta_adapter.mjs` (TA-Lib implementation)
+- [ ] `ta_adapter_nickel.py` and `ta_adapter_nickel.mjs` (stub)
+- [ ] `backtester.py` and `backtester.mjs`
+- [ ] `monte_carlo.py` and `monte_carlo.mjs`
+- [ ] `charts.py` and `charts.mjs`
+- [ ] `formatting.py` and `formatting.mjs`
+- [ ] Unit tests for each module
+- [ ] Cross-language validation: same input → same output
+
+---
+
+## Phase 4: Strategy Implementations
+
+### 4.1 Strategy Interface
+Each strategy implements:
+
+```python
+class Strategy:
+    name: str
+    complexity: str  # "Low", "Medium", "High"
+    default_params: dict  # stop_pts, target_pts, win_rate_range, rr, etc.
+
+    def compute_indicators(self, df: DataFrame, ta: TAAdapter) -> DataFrame:
+        """Add indicator columns to OHLCV DataFrame"""
+
+    def generate_signals(self, df: DataFrame) -> DataFrame:
+        """Add signal column: 1=long, -1=short, 0=no signal"""
+
+    def get_stop_target(self, instrument: str, entry_price: float, direction: int) -> (float, float):
+        """Return (stop_price, target_price) adjusted for instrument"""
+```
+
+### 4.2 Implementation Order (Low → High Complexity)
+
+**Batch 1 — Low Complexity:**
+| # | Strategy | Key Indicators | Signal Logic |
+|---|---|---|---|
+| 1 | VWAP Mean Reversion | VWAP, VWAP σ bands | Price touches ±1σ/±2σ + rejection candle |
+| 2 | Opening Range Breakout | First N-bar high/low | Breakout of opening range with volume confirm |
+| 3 | VWAP + RSI Confluence | VWAP bands, RSI(14) | VWAP band touch + RSI oversold/overbought |
+
+**Batch 2 — Medium Complexity:**
+| # | Strategy | Key Indicators | Signal Logic |
+|---|---|---|---|
+| 4 | Order Flow Imbalance | OBV, CVD proxy, Volume MA | Volume spike + price divergence |
+| 5 | EMA Stack Continuation | EMA(8,21,50), ADX | EMA stack aligned + ADX>25 + pullback to 8EMA |
+| 6 | Supply & Demand Zones | ATR, Support/Resistance | Price enters zone + rejection + volume |
+| 7 | Value Area / Market Profile | POC, VAH, VAL | Price at VA edge + rotation signal |
+| 8 | News Fade / Spike Reversal | ATR, Bollinger, Volume | Spike >2σ ATR + exhaustion candle + reversion |
+
+**Batch 3 — High Complexity:**
+| # | Strategy | Key Indicators | Signal Logic |
+|---|---|---|---|
+| 9 | Delta Divergence (CVD) | CVD proxy, RSI, EMA | Price new high/low + CVD diverges |
+| 10 | ICT OTE | Fibonacci, FVG, EMA | Displacement + FVG + 62-79% retrace |
+
+### 4.3 Deliverables
+- [ ] 10 strategy files in Python (`s01` through `s10`)
+- [ ] 10 strategy files in JavaScript (matching implementations)
+- [ ] Each strategy tested against sample data
+- [ ] Cross-language validation per strategy
+
+---
+
+## Phase 5: Strategy Notebooks
+
+### 5.1 Notebook Template Structure
+Each strategy notebook follows this structure:
+
+```
+Cell 1:  [Markdown] Title, strategy description, complexity rating
+Cell 2:  [Code]     Imports and config
+Cell 3:  [Code]     Load data for all 6 timeframes
+Cell 4:  [Code]     Compute indicators for all 6 timeframes
+Cell 5:  [Code]     Run backtest for all 6 timeframes
+Cell 6:  [Markdown] Backtest Results Header
+Cell 7:  [Code]     Display trade log summary table (5-digit precision internally)
+Cell 8:  [Code]     ECharts: Equity curves per timeframe (overlaid)
+Cell 9:  [Code]     ECharts: Trade distribution scatter
+Cell 10: [Markdown] Monte Carlo Analysis Header
+Cell 11: [Code]     Run MC for all 6 timeframes (1000 simulations each)
+Cell 12: [Code]     ECharts: Equity curve fan chart (MC percentile bands)
+Cell 13: [Code]     ECharts: Win rate distribution per timeframe
+Cell 14: [Code]     ECharts: Max drawdown distribution per timeframe
+Cell 15: [Code]     ECharts: Sharpe ratio distribution per timeframe
+Cell 16: [Code]     ECharts: Final equity distribution per timeframe
+Cell 17: [Markdown] Timeframe Ranking Header
+Cell 18: [Code]     Summary table: all timeframes ranked by composite score
+Cell 19: [Code]     ECharts: Radar chart comparing timeframes
+Cell 20: [Markdown] Conclusions and notes
+```
+
+### 5.2 Deliverables
+- [ ] 10 Python notebooks
+- [ ] 10 JavaScript notebooks
+- [ ] All charts render correctly in JupyterLab
+
+---
+
+## Phase 6: Comparison Notebooks
+
+### 6.1 Comparison Notebook Template
+Each comparison notebook (one per timeframe) follows this structure:
+
+```
+Cell 1:  [Markdown] Title: "Strategy Comparison — {timeframe}"
+Cell 2:  [Code]     Imports, load all 10 strategy results for this timeframe
+Cell 3:  [Markdown] Performance Matrix
+Cell 4:  [Code]     Heatmap table: strategies × metrics (color-coded)
+Cell 5:  [Code]     ECharts: Overlaid equity curves (all 10 strategies)
+Cell 6:  [Code]     ECharts: Overlaid drawdown curves
+Cell 7:  [Code]     ECharts: Grouped bar chart (Sharpe per strategy)
+Cell 8:  [Code]     ECharts: Grouped bar chart (Win Rate per strategy)
+Cell 9:  [Code]     ECharts: Radar chart (multi-metric comparison)
+Cell 10: [Code]     Statistical significance matrix (p-values)
+Cell 11: [Markdown] Recommended strategy for this timeframe
+Cell 12: [Markdown] Notes and caveats
+```
+
+### 6.2 Deliverables
+- [ ] 6 Python comparison notebooks
+- [ ] 6 JavaScript comparison notebooks
+
+---
+
+## Phase 7: Documentation & Delivery
+
+### 7.1 Strategy Guide Update
+- Reorder all 10 strategies from Low → High complexity
+- Update instrument references for both MNQ and MES
+- Add backtest results summary from Phase 5
+- Output as `strategy-guide.md`
+
+### 7.2 Chat Transcript
+- Save this conversation as `chat-transcript.md`
+
+### 7.3 Final Deliverables
+- [ ] `strategy-guide.md` (reordered, updated)
+- [ ] `REQUIREMENTS.md`
+- [ ] `IMPLEMENTATION_PLAN.md`
+- [ ] `chat-transcript.md`
+- [ ] `README.md` with full setup and usage instructions
+
+---
+
+## Execution Timeline
+
+| Phase | Description | Est. Effort | Dependencies |
+|---|---|---|---|
+| Phase 1 | Scaffolding & Config | Small | None |
+| Phase 2 | Data Layer | Medium | Phase 1 |
+| Phase 3 | TA Adapter & Engines | Large | Phase 2 |
+| Phase 4 | Strategy Implementations | Large | Phase 3 |
+| Phase 5 | Strategy Notebooks | Large | Phase 4 |
+| Phase 6 | Comparison Notebooks | Medium | Phase 5 |
+| Phase 7 | Documentation | Small | Phase 6 |
+
+### Execution Order Within This Chat
+Due to context window constraints, we will build in this order:
+1. **Phase 1 + 2 + 3** — All shared modules (both languages)
+2. **Phase 4** — All 10 strategies (both languages)
+3. **Phase 7.1** — Strategy guide (can be done independently)
+4. **Phase 5** — Strategy notebooks (template + first 2, then remaining)
+5. **Phase 6** — Comparison notebooks (template + first 2, then remaining)
+6. **Phase 7.2-7.3** — Final docs
+
+Each phase will produce downloadable files. We may need to split across
+multiple conversations if context fills up — the modular architecture
+ensures we can pick up where we left off.
+
+---
+
+## Risk Register
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| TA-Lib C compilation fails | Blocks all TA computation | Provide pre-built wheel links; fallback to pure-Python tulip |
+| `nodejs-polars` N-API binary mismatch | Blocks JS DataFrame ops | Pin version; provide platform-specific install notes |
+| `tslab` kernel registration fails | Blocks JS notebooks | Fallback to `ijavascript` kernel; document both options |
+| CSV data has gaps/anomalies | Incorrect backtest results | Data validation in loader; gap detection and reporting |
+| Monte Carlo results diverge between languages | Breaks comparison validity | Seeded PRNG; cross-validation test suite; tolerance < 0.01% |
+| Context window fills before completion | Incomplete delivery | Modular phases; each phase independently usable |
+
+---
+
+*Plan generated 2026-04-10. Educational purposes only. Not financial advice.*
